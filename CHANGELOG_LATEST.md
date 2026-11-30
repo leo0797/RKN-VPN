@@ -1,13 +1,15 @@
-Что нового в 1.1.1:
+Что нового в 1.1.2:
 
-• Входящие ссылки (vless, clash, happ, rknvpn) применяются только после подтверждения: диалог показывает источник и число узлов.
-• Импорт из ссылки создаёт отдельный профиль, не заменяет активный и не включает автоподключение.
-• Перед публикацией CI сверяет сертификат подписанного APK с эталонным отпечатком.
-• Smoke-тест на API 24 повторяется один раз при падении эмулятора.
+• Обновление теперь скачивается при включённом VPN: исправлена авторизация SOCKS5-стороны mixed-port при HTTPS CONNECT, ответ 407 больше не прерывает загрузку APK.
+• Блок «Подписка» переработан: один профиль показывается именем, несколько — выпадающим списком; кнопки — «Вставить», «Сканировать QR», «Обновить все», «Удалить» выбранного профиля.
+• «Импорт» и «Экспорт» вынесены в отдельный блок; вставка текста конфига оттуда убрана.
+• Экран «Серверов» показывает узлы всех профилей с группировкой по профилям; выбор узла из неактивного профиля делает его активным и планирует переподключение.
+• На главном экране появился быстрый выбор узла внутри активного профиля.
 
-What's new in 1.1.1:
+What's new in 1.1.2:
 
-• Incoming links (vless, clash, happ, rknvpn) are applied only after confirmation: the dialog shows the source and node count.
-• Link import creates a separate profile, keeps the active one and never turns on auto-connect.
-• CI verifies the signed APK certificate against the pinned fingerprint before publishing.
-• API 24 smoke test is retried once on an emulator failure.
+• Updates now download while the VPN is on: SOCKS5 authentication on the mixed-port HTTPS CONNECT path was fixed, so 407 no longer aborts the APK download.
+• Subscription block reworked: one profile is shown by name, multiple profiles via a dropdown; actions are Paste, Scan QR, Refresh all and Delete the selected profile.
+• Import and Export moved to a separate block; pasting raw config text was removed from it.
+• Servers screen lists nodes from every profile, grouped by profile; choosing a node in an inactive profile activates it and schedules reconnect.
+• Home screen now has quick server selection within the active profile.
