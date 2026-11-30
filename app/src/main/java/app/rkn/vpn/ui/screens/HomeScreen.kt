@@ -38,11 +38,18 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rkn.vpn.R
 import app.rkn.vpn.data.AppState
+import app.rkn.vpn.vpn.VpnController
 import app.rkn.vpn.ui.QrScanActivity
 import app.rkn.vpn.ui.components.HelpButton
 import app.rkn.vpn.ui.components.PingChip
@@ -81,9 +90,11 @@ import app.rkn.vpn.ui.components.StatTile
 import app.rkn.vpn.util.Format
 import app.rkn.vpn.util.SystemKillSwitch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: AppState,
@@ -92,8 +103,8 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onBest: () -> Unit,
     onOpenServers: () -> Unit,
+    onSelectNode: (String) -> Unit,
     onAddSubscription: () -> Unit,
-    onSaveSubscription: (String) -> Unit,
     onDismissKillSwitch: () -> Unit
 ) {
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -112,6 +123,7 @@ fun HomeScreen(
     fun isSubscriptionLink(value: String): Boolean =
         value.startsWith("http://", true) || value.startsWith("https://", true)
 
+    val addProfileScope = rememberCoroutineScope()
     val qrLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -120,7 +132,12 @@ fun HomeScreen(
         if (value.isEmpty()) return@rememberLauncherForActivityResult
         if (isSubscriptionLink(value)) {
             addMessage = null
-            onSaveSubscription(value)
+            addProfileScope.launch {
+                VpnController.addSubscriptionProfileFromLink(
+                    url = value,
+                    name = context.getString(R.string.profile_from_link)
+                )
+            }
         } else {
             addMessage = context.getString(R.string.clipboard_not_link)
         }
@@ -136,7 +153,12 @@ fun HomeScreen(
             addMessage = context.getString(R.string.clipboard_not_link)
         } else {
             addMessage = null
-            onSaveSubscription(value)
+            addProfileScope.launch {
+                VpnController.addSubscriptionProfileFromLink(
+                    url = value,
+                    name = context.getString(R.string.profile_from_link)
+                )
+            }
         }
     }
 
@@ -334,50 +356,135 @@ fun HomeScreen(
                 }
             }
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenServers)
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = node?.name ?: stringResource(R.string.no_server_selected),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
+            if (state.nodes.size > 1) {
+                var serverMenuExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded = serverMenuExpanded,
+                    onExpandedChange = { serverMenuExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (node != null) {
-                            ProtocolBadge(node.protocol)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${node.server}:${node.port}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        OutlinedTextField(
+                            value = node?.name ?: stringResource(R.string.no_server_selected),
+                            onValueChange = {},
+                            readOnly = true,
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .weight(1f),
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = serverMenuExpanded)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        IconButton(onClick = onOpenServers) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.servers),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.add_subscription_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = serverMenuExpanded,
+                        onDismissRequest = { serverMenuExpanded = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        state.nodes.forEach { item ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${item.server}:${item.port}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onSelectNode(item.id)
+                                    serverMenuExpanded = false
+                                }
                             )
                         }
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                PingChip(node?.let { state.effectiveLatencies[it.id] })
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (node != null) {
+                        ProtocolBadge(node.protocol)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${node.server}:${node.port}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.add_subscription_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    PingChip(node?.let { state.effectiveLatencies[it.id] })
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenServers)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = node?.name ?: stringResource(R.string.no_server_selected),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (node != null) {
+                                ProtocolBadge(node.protocol)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${node.server}:${node.port}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.add_subscription_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PingChip(node?.let { state.effectiveLatencies[it.id] })
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

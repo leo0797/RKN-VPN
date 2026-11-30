@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import app.rkn.vpn.R
 import app.rkn.vpn.data.AppState
 import app.rkn.vpn.data.ProxyNode
+import app.rkn.vpn.data.SubscriptionProfile
+import app.rkn.vpn.data.displayNameOrDefault
 import app.rkn.vpn.ui.components.EmptyState
 import app.rkn.vpn.ui.components.HelpButton
 import app.rkn.vpn.ui.components.LetterAvatar
@@ -58,10 +60,84 @@ import app.rkn.vpn.ui.components.ScreenHeader
 import app.rkn.vpn.ui.components.SingleLineLabel
 import app.rkn.vpn.vpn.VpnController
 
+internal data class ServerGroup(
+    val profileId: String?,
+    val name: String,
+    val isActive: Boolean,
+    val nodes: List<ProxyNode>
+)
+
+internal data class ServerFilterCriteria(
+    val query: String = "",
+    val protocol: String? = null,
+    val country: String? = null
+)
+
+/** Все профили в порядке хранения; active помечается, но не перемещается. */
+internal fun buildServerGroups(
+    profiles: List<SubscriptionProfile>,
+    activeProfileId: String?,
+    fallbackNodes: List<ProxyNode>,
+    defaultName: (Int) -> String
+): List<ServerGroup> {
+    if (profiles.isEmpty()) {
+        return if (fallbackNodes.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(
+                ServerGroup(
+                    profileId = null,
+                    name = defaultName(0),
+                    isActive = true,
+                    nodes = fallbackNodes
+                )
+            )
+        }
+    }
+    return profiles.mapIndexed { index, profile ->
+        ServerGroup(
+            profileId = profile.id,
+            name = profile.displayNameOrDefault(index, defaultName),
+            isActive = profile.id == activeProfileId,
+            nodes = profile.nodes
+        )
+    }
+}
+
+internal fun filterServerGroups(
+    groups: List<ServerGroup>,
+    criteria: ServerFilterCriteria,
+    latencies: Map<String, Int?>,
+    favorites: Set<String>,
+    sortByPing: Boolean
+): List<ServerGroup> = groups.mapNotNull { group ->
+    val matched = group.nodes.filter { node ->
+        val matchesQuery = criteria.query.isBlank() ||
+            node.name.contains(criteria.query, ignoreCase = true) ||
+            node.server.contains(criteria.query, ignoreCase = true) ||
+            node.protocol.contains(criteria.query, ignoreCase = true)
+        val matchesProtocol = criteria.protocol == null ||
+            node.protocol.equals(criteria.protocol, ignoreCase = true)
+        val matchesCountry = criteria.country == null ||
+            leadingFlagEmoji(node.name) == criteria.country
+        matchesQuery && matchesProtocol && matchesCountry
+    }
+    if (matched.isEmpty()) return@mapNotNull null
+    val sorted = if (sortByPing) {
+        matched.sortedWith(
+            compareBy<ProxyNode> { latencies[it.id] ?: Int.MAX_VALUE }
+                .thenBy { it.name.lowercase() }
+        )
+    } else {
+        matched
+    }
+    group.copy(nodes = sorted.sortedByDescending { it.id in favorites })
+}
+
 @Composable
 fun ServersScreen(
     state: AppState,
-    onSelect: (String) -> Unit,
+    onSelect: (String, String) -> Unit,
     onRefresh: () -> Unit,
     onPingAll: () -> Unit,
     onBest: () -> Unit,
@@ -76,43 +152,41 @@ fun ServersScreen(
         VpnController.autoPingServersIfNeeded()
     }
 
-    val protocols = remember(state.nodes) {
-        state.nodes.map { it.protocol }.distinct().sorted()
+    val profileDefaultNames = (0 until maxOf(state.profiles.size, 1)).map { index ->
+        stringResource(R.string.profile_default_name, index + 1)
     }
-    val countries = remember(state.nodes) {
-        state.nodes.mapNotNull { leadingFlagEmoji(it.name) }.distinct()
+    val groups = remember(state.profiles, state.activeProfileId, state.nodes, profileDefaultNames) {
+        buildServerGroups(state.profiles, state.activeProfileId, state.nodes) { index ->
+            profileDefaultNames.getOrElse(index) { "" }
+        }
+    }
+    val allNodes = remember(groups) { groups.flatMap { it.nodes } }
+    val protocols = remember(allNodes) {
+        allNodes.map { it.protocol }.distinct().sorted()
+    }
+    val countries = remember(allNodes) {
+        allNodes.mapNotNull { leadingFlagEmoji(it.name) }.distinct()
     }
 
-    val filtered = remember(
-        state.nodes, query, sortByPing, protocolFilter, countryFilter, state.effectiveLatencies, state.favoriteIds
+    val filteredGroups = remember(
+        groups, query, sortByPing, protocolFilter, countryFilter, state.effectiveLatencies, state.favoriteIds
     ) {
-        val base = state.nodes.filter { node ->
-            val matchesQuery = query.isBlank() ||
-                node.name.contains(query, ignoreCase = true) ||
-                node.server.contains(query, ignoreCase = true) ||
-                node.protocol.contains(query, ignoreCase = true)
-            val matchesProtocol = protocolFilter == null || node.protocol.equals(protocolFilter, ignoreCase = true)
-            val matchesCountry = countryFilter == null || leadingFlagEmoji(node.name) == countryFilter
-            matchesQuery && matchesProtocol && matchesCountry
-        }
-        val sorted = if (sortByPing) {
-            base.sortedWith(
-                compareBy<ProxyNode> { state.effectiveLatencies[it.id] ?: Int.MAX_VALUE }
-                    .thenBy { it.name.lowercase() }
-            )
-        } else {
-            base
-        }
-        sorted.sortedByDescending { it.id in state.favoriteIds }
+        filterServerGroups(
+            groups = groups,
+            criteria = ServerFilterCriteria(query, protocolFilter, countryFilter),
+            latencies = state.effectiveLatencies,
+            favorites = state.favoriteIds,
+            sortByPing = sortByPing
+        )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = stringResource(R.string.servers),
-            subtitle = if (state.nodes.isEmpty()) {
+            subtitle = if (allNodes.isEmpty()) {
                 stringResource(R.string.servers_empty_load)
             } else {
-                stringResource(R.string.nodes_count, state.nodes.size)
+                stringResource(R.string.nodes_count, allNodes.size)
             },
             actions = {
                 HelpButton(
@@ -222,12 +296,12 @@ fun ServersScreen(
             )
         }
 
-        if (filtered.isEmpty()) {
+        if (filteredGroups.isEmpty()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 EmptyState(
                     icon = painterResource(R.drawable.ic_servers),
-                    title = stringResource(if (state.nodes.isEmpty()) R.string.no_servers else R.string.nothing_found),
-                    text = if (state.nodes.isEmpty()) {
+                    title = stringResource(if (allNodes.isEmpty()) R.string.no_servers else R.string.nothing_found),
+                    text = if (allNodes.isEmpty()) {
                         stringResource(R.string.no_servers_text)
                     } else {
                         stringResource(R.string.change_search)
@@ -239,16 +313,61 @@ fun ServersScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(filtered, key = { it.id }) { node ->
-                    NodeRow(
-                        node = node,
-                        ping = state.effectiveLatencies[node.id],
-                        selected = node.id == state.selectedId,
-                        favorite = node.id in state.favoriteIds,
-                        onClick = { onSelect(node.id) },
-                        onToggleFavorite = { VpnController.toggleFavorite(node.id) }
-                    )
+                filteredGroups.forEach { group ->
+                    val groupKey = group.profileId ?: "fallback"
+                    item(key = "header-$groupKey") {
+                        ProfileGroupHeader(group = group)
+                    }
+                    items(group.nodes, key = { "$groupKey-${it.id}" }) { node ->
+                        NodeRow(
+                            node = node,
+                            ping = state.effectiveLatencies[node.id],
+                            selected = group.isActive && node.id == state.selectedId,
+                            favorite = node.id in state.favoriteIds,
+                            modifier = Modifier.padding(start = 8.dp),
+                            onClick = { onSelect(group.profileId.orEmpty(), node.id) },
+                            onToggleFavorite = { VpnController.toggleFavorite(node.id) }
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileGroupHeader(group: ServerGroup) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (group.isActive) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                SingleLineLabel(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = stringResource(R.string.nodes_count, group.nodes.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (group.isActive) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.profile_active),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }
@@ -260,6 +379,7 @@ private fun NodeRow(
     ping: Int?,
     selected: Boolean,
     favorite: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
@@ -275,7 +395,7 @@ private fun NodeRow(
             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.outlineVariant
         ),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {

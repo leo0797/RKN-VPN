@@ -13,10 +13,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -53,6 +58,7 @@ import app.rkn.vpn.core.UpdateChecker
 import app.rkn.vpn.core.UpdateChecker.Release
 import app.rkn.vpn.data.AppState
 import app.rkn.vpn.data.Prefs
+import app.rkn.vpn.data.displayNameOrDefault
 import app.rkn.vpn.ui.QrScanActivity
 import app.rkn.vpn.ui.components.HelpButton
 import app.rkn.vpn.ui.components.LabeledSwitch
@@ -64,16 +70,13 @@ import app.rkn.vpn.vpn.VpnController
 import kotlinx.coroutines.launch
 
 private const val IMPORT_SUBSCRIPTION = "subscription"
-private const val IMPORT_CONFIG = "config"
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     state: AppState,
-    onSaveSubscription: (String) -> Unit,
-    onRefresh: () -> Unit,
     onThemeChange: (String) -> Unit
 ) {
-    var url by remember(state.subscriptionUrl) { mutableStateOf(state.subscriptionUrl) }
     var checkUrl by remember(state.checkUrl) { mutableStateOf(state.checkUrl) }
     var dnsMode by remember(state.dnsMode) { mutableStateOf(state.dnsMode) }
     var dnsCustom by remember(state.dnsCustom) { mutableStateOf(state.dnsCustom) }
@@ -88,14 +91,26 @@ fun SettingsScreen(
     var confirmBackupExport by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val profileScope = rememberCoroutineScope()
 
     fun isSubscriptionUrl(value: String): Boolean =
         value.startsWith("http://", true) || value.startsWith("https://", true)
 
-    fun openImport(mode: String) {
-        importMode = mode
+    fun openSubscriptionPaste() {
+        importMode = IMPORT_SUBSCRIPTION
         importText = ""
         importError = null
+    }
+
+    /** Вставка и QR добавляют отдельный профиль, не меняя активный. */
+    fun addProfileFromLink(value: String) {
+        subscriptionMessage = null
+        profileScope.launch {
+            VpnController.addSubscriptionProfileFromLink(
+                url = value,
+                name = context.getString(R.string.profile_from_link)
+            )
+        }
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -143,8 +158,7 @@ fun SettingsScreen(
         if (value.isNullOrBlank()) return@rememberLauncherForActivityResult
         val trimmed = value.trim()
         if (isSubscriptionUrl(trimmed)) {
-            subscriptionMessage = null
-            onSaveSubscription(trimmed)
+            addProfileFromLink(trimmed)
         } else {
             subscriptionMessage = context.getString(R.string.error_qr_not_subscription)
         }
@@ -208,108 +222,99 @@ fun SettingsScreen(
                     )
                 }
             ) {
-                if (state.profiles.isNotEmpty()) {
+                val selectedProfile = state.profiles.firstOrNull { it.id == state.activeProfileId }
+                    ?: state.profiles.firstOrNull()
+                val profileDefaultNames = (0 until maxOf(state.profiles.size, 1)).map { index ->
+                    stringResource(R.string.profile_default_name, index + 1)
+                }
+                var profileMenuExpanded by remember { mutableStateOf(false) }
+
+                if (state.profiles.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.add_subscription_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                } else if (state.profiles.size == 1) {
+                    val profile = state.profiles.first()
                     Text(
                         text = stringResource(R.string.profiles_title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = profile.displayNameOrDefault(0) {
+                            profileDefaultNames.getOrElse(it) { "" }
+                        },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Spacer(Modifier.height(8.dp))
-                    state.profiles.forEachIndexed { index, profile ->
-                        val isActive = profile.id == state.activeProfileId
-                        val name = profile.displayName.ifBlank { stringResource(R.string.profile_default_name, index + 1) }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                } else {
+                    val selectedName = selectedProfile?.let { profile ->
+                        val index = state.profiles.indexOf(profile)
+                        val name = profile.displayNameOrDefault(index) {
+                            profileDefaultNames.getOrElse(it) { "" }
+                        }
+                        if (profile.id == state.activeProfileId) {
+                            "$name · ${stringResource(R.string.profile_active)}"
+                        } else {
+                            name
+                        }
+                    }.orEmpty()
+                    ExposedDropdownMenuBox(
+                        expanded = profileMenuExpanded,
+                        onExpandedChange = { profileMenuExpanded = it },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = selectedName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.profiles_title)) },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = profileMenuExpanded)
+                            },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        DropdownMenu(
+                            expanded = profileMenuExpanded,
+                            onDismissRequest = { profileMenuExpanded = false },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            FilterChip(
-                                selected = isActive,
-                                onClick = { VpnController.switchProfile(profile.id) },
-                                modifier = Modifier.weight(1f),
-                                label = {
-                                    SingleLineLabel(
-                                        text = if (isActive) "$name · ${stringResource(R.string.profile_active)}" else name,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                            state.profiles.forEachIndexed { index, profile ->
+                                val name = profile.displayNameOrDefault(index) {
+                                    profileDefaultNames.getOrElse(it) { "" }
                                 }
-                            )
-                            OutlinedButton(onClick = { VpnController.refreshProfile(profile.id) }) {
-                                Text(stringResource(R.string.refresh))
+                                DropdownMenuItem(
+                                    text = {
+                                        SingleLineLabel(
+                                            text = if (profile.id == state.activeProfileId) {
+                                                "$name · ${stringResource(R.string.profile_active)}"
+                                            } else {
+                                                name
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        VpnController.switchProfile(profile.id)
+                                        profileMenuExpanded = false
+                                    }
+                                )
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.subscription_url_label)) },
-                    placeholder = { Text("https://panel.example.com/sub/...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp)
-                )
-                if (url.trim().startsWith("http://", ignoreCase = true)) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.warning_http_subscription),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onSaveSubscription(url.trim()) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        SingleLineLabel(
-                            text = stringResource(R.string.save_and_refresh),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onRefresh,
-                        enabled = !state.refreshing,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        SingleLineLabel(
-                            text = stringResource(R.string.refresh),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { VpnController.addProfile(url.trim()) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        SingleLineLabel(
-                            text = stringResource(R.string.profile_add),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { state.activeProfileId?.let { VpnController.removeProfile(it) } },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        SingleLineLabel(
-                            text = stringResource(R.string.profile_delete),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { openImport(IMPORT_SUBSCRIPTION) },
+                        onClick = { openSubscriptionPaste() },
                         modifier = Modifier.weight(1f)
                     ) {
                         SingleLineLabel(
@@ -323,28 +328,41 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         SingleLineLabel(
-                            text = stringResource(R.string.qr_subscription),
+                            text = stringResource(R.string.add_from_qr),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        updateScope.launch {
-                            VpnController.init(context)
-                            VpnController.refreshAllProfilesBackground()
-                        }
-                    },
-                    enabled = !state.refreshing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    SingleLineLabel(
-                        text = stringResource(R.string.profile_refresh_all),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            updateScope.launch {
+                                VpnController.init(context)
+                                VpnController.refreshAllProfilesBackground()
+                            }
+                        },
+                        enabled = !state.refreshing,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        SingleLineLabel(
+                            text = stringResource(R.string.profile_refresh_all),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { selectedProfile?.id?.let { VpnController.removeProfile(it) } },
+                        enabled = selectedProfile != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        SingleLineLabel(
+                            text = stringResource(R.string.delete),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
                 if (!subscriptionMessage.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
@@ -376,35 +394,25 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { openImport(IMPORT_CONFIG) },
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
                             modifier = Modifier.weight(1f)
                         ) {
                             SingleLineLabel(
-                                text = stringResource(R.string.import_config),
+                                text = stringResource(R.string.import_title),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
                         OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                            onClick = { confirmBackupExport = true },
                             modifier = Modifier.weight(1f)
                         ) {
                             SingleLineLabel(
-                                text = stringResource(R.string.from_file),
+                                text = stringResource(R.string.export),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                    }
-                    OutlinedButton(
-                        onClick = { confirmBackupExport = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        SingleLineLabel(
-                            text = stringResource(R.string.save_backup),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
                 if (!fileMessage.isNullOrBlank()) {
@@ -749,26 +757,14 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
     }
 
-    val mode = importMode
-    if (mode != null) {
-        val subscriptionMode = mode == IMPORT_SUBSCRIPTION
+    if (importMode != null) {
         AlertDialog(
             onDismissRequest = { importMode = null },
-            title = {
-                Text(
-                    stringResource(
-                        if (subscriptionMode) R.string.subscription_paste_title
-                        else R.string.import_title
-                    )
-                )
-            },
+            title = { Text(stringResource(R.string.subscription_paste_title)) },
             text = {
                 Column {
                     Text(
-                        text = stringResource(
-                            if (subscriptionMode) R.string.subscription_paste_text
-                            else R.string.import_dialog_text
-                        ),
+                        text = stringResource(R.string.subscription_paste_text),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -781,16 +777,9 @@ fun SettingsScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = if (subscriptionMode) 56.dp else 140.dp),
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (subscriptionMode) R.string.subscription_paste_label
-                                    else R.string.import_link_label
-                                )
-                            )
-                        },
-                        singleLine = subscriptionMode,
+                            .heightIn(min = 56.dp),
+                        label = { Text(stringResource(R.string.subscription_paste_label)) },
+                        singleLine = true,
                         shape = RoundedCornerShape(14.dp)
                     )
                     if (!importError.isNullOrBlank()) {
@@ -807,28 +796,18 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         val value = importText.trim()
-                        if (subscriptionMode) {
-                            if (!isSubscriptionUrl(value)) {
-                                importError = context.getString(R.string.error_not_subscription_link)
-                                return@TextButton
-                            }
-                            subscriptionMessage = null
-                            onSaveSubscription(value)
-                        } else if (!VpnController.importText(value)) {
+                        if (!isSubscriptionUrl(value)) {
+                            importError = context.getString(R.string.error_not_subscription_link)
                             return@TextButton
                         }
+                        addProfileFromLink(value)
                         importMode = null
                         importText = ""
                         importError = null
                     },
                     enabled = importText.isNotBlank()
                 ) {
-                    Text(
-                        stringResource(
-                            if (subscriptionMode) R.string.subscription_paste_action
-                            else R.string.import_action
-                        )
-                    )
+                    Text(stringResource(R.string.subscription_paste_action))
                 }
             },
             dismissButton = {

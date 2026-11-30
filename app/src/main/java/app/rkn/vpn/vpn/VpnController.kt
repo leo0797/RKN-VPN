@@ -22,6 +22,7 @@ import app.rkn.vpn.core.RoutingPresets
 import app.rkn.vpn.core.Strings
 import app.rkn.vpn.data.AppState
 import app.rkn.vpn.data.Prefs
+import app.rkn.vpn.data.ProfileNodeSelection
 import app.rkn.vpn.data.ProxyNode
 import app.rkn.vpn.data.RoutingRule
 import app.rkn.vpn.data.SubscriptionInfo
@@ -465,6 +466,28 @@ object VpnController {
         if (_state.value.connected) connect()
     }
 
+    /**
+     * Выбор узла из любого профиля. Для неактивного профиля сначала делаем его
+     * активным: иначе выбранный узел не попадёт в конфиг mihomo.
+     */
+    fun selectProfileNode(profileId: String, nodeId: String) {
+        val p = requirePrefs()
+        val result = p.selectProfileNode(profileId, nodeId)
+        if (result == ProfileNodeSelection.NOT_FOUND) return
+
+        autoSwitchTriedIds.clear()
+        syncActiveState(p)
+        if (result == ProfileNodeSelection.SAME_PROFILE) {
+            _state.update { it.copy(selectedId = nodeId, error = null) }
+            if (_state.value.connected) connect()
+        } else {
+            _state.update {
+                it.copy(latencies = emptyMap(), healthLatencies = emptyMap(), error = null)
+            }
+            scheduleReconnect(0L)
+        }
+    }
+
     fun selectBestNode() {
         val s = _state.value
         if (s.nodes.isEmpty()) return
@@ -492,8 +515,18 @@ object VpnController {
         scope.launch { pingAll() }
     }
 
-    suspend fun pingAll() {
-        val nodes = _state.value.nodes
+    /** «Пинг всех» на экране серверов измеряет узлы всех показанных профилей. */
+    fun pingAllProfiles() {
+        if (pingJobRunning) return
+        scope.launch {
+            val nodes = prefs?.profiles?.flatMap { it.nodes }
+                ?.takeIf { it.isNotEmpty() }
+                ?: _state.value.nodes
+            pingAll(nodes)
+        }
+    }
+
+    suspend fun pingAll(nodes: List<ProxyNode> = _state.value.nodes) {
         if (nodes.isEmpty()) return
         pingJobRunning = true
         try {

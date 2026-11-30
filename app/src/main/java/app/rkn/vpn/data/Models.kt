@@ -73,6 +73,12 @@ data class SubscriptionProfile(
         get() = name.ifBlank { subscription.title.ifBlank { "" } }
 }
 
+/** Имя профиля для UI с безопасным fallback без утечки URL подписки. */
+fun SubscriptionProfile.displayNameOrDefault(
+    index: Int,
+    defaultName: (Int) -> String
+): String = displayName.ifBlank { defaultName(index) }
+
 /** Единое состояние приложения для UI. */
 data class AppState(
     val connected: Boolean = false,
