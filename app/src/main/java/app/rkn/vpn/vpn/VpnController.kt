@@ -401,6 +401,7 @@ object VpnController {
         proxyPort = null
         proxyUser = ""
         proxyPassword = ""
+        LocalProxy.clearCredentials()
         autoSwitchTriedIds.clear()
         autoSwitchJob?.cancel()
         _state.update {
@@ -436,6 +437,7 @@ object VpnController {
         proxyPort = null
         proxyUser = ""
         proxyPassword = ""
+        LocalProxy.clearCredentials()
         autoSwitchTriedIds.clear()
         autoSwitchJob?.cancel()
         _state.update {
