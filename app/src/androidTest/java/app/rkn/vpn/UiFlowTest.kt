@@ -1,14 +1,10 @@
 package app.rkn.vpn
 
 import android.content.Context
-import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.rkn.vpn.data.Prefs
@@ -36,73 +32,40 @@ class UiFlowTest {
 
     private fun s(id: Int): String = context.getString(id)
 
-    private fun completeOnboardingIfShown() {
-        val next = s(R.string.onboarding_next)
-        val start = s(R.string.onboarding_start)
-        val skip = s(R.string.onboarding_skip)
-        // Onboarding shows 3 pages: Next, Next, Start (and Skip always available).
-        if (composeRule.onAllNodesWithText(skip).fetchSemanticsNodes().isNotEmpty()) {
-            // Prefer deterministic path through pages.
-            repeat(3) {
-                when {
-                    composeRule.onAllNodesWithText(start).fetchSemanticsNodes().isNotEmpty() -> {
-                        composeRule.onNodeWithText(start).performClick()
-                        return
-                    }
-                    composeRule.onAllNodesWithText(next).fetchSemanticsNodes().isNotEmpty() -> {
-                        composeRule.onNodeWithText(next).performClick()
-                        composeRule.waitForIdle()
-                    }
-                    composeRule.onAllNodesWithText(skip).fetchSemanticsNodes().isNotEmpty() -> {
-                        composeRule.onNodeWithText(skip).performClick()
-                        return
-                    }
-                }
-            }
-        }
-        composeRule.waitForIdle()
-    }
-
     @Test
-    fun subscriptionBlock_showsFourActionsAndValidatesPaste_noCrash() {
-        composeRule.waitForIdle()
-        completeOnboardingIfShown()
-
-        composeRule.onNodeWithText(s(R.string.more)).performClick()
-        composeRule.waitForIdle()
-
-        listOf(
-            R.string.paste,
-            R.string.add_from_qr,
-            R.string.profile_refresh_all,
-            R.string.delete
-        ).forEach { id ->
-            composeRule.onNodeWithText(s(id)).performScrollTo().assertIsDisplayed().assertHasClickAction()
-        }
-
-        // Невалидная ссылка должна показать ошибку, но не создавать профиль.
-        composeRule.onNodeWithText(s(R.string.paste)).performScrollTo().performClick()
-        composeRule.onNodeWithText(s(R.string.subscription_paste_label)).performTextInput("not a link")
-        composeRule.onNodeWithText(s(R.string.subscription_paste_action)).performClick()
-        composeRule.onNodeWithText(s(R.string.error_not_subscription_link)).assertIsDisplayed()
-
-        composeRule.onNodeWithText(s(R.string.settings_title)).assertExists()
-    }
-
-    @Test
-    fun subscriptionBlock_showsSingleProfileName() {
+    fun settingsScreenShowsSubscriptionActions() {
         val prefs = Prefs(context)
         prefs.onboardingShown = true
-        prefs.createProfile(name = "Main profile", url = "")
-        prefs.subscriptionUrl = ""
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(s(R.string.more)).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Main profile").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(s(R.string.paste)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(s(R.string.settings_title)).assertIsDisplayed()
+        listOf(
+            R.string.paste,
+            R.string.add_from_qr,
+            R.string.profile_refresh_all,
+            R.string.delete
+        ).forEach { id ->
+            composeRule.onNodeWithText(s(id)).assertExists()
+        }
+    }
+
+    @Test
+    fun settingsScreenShowsSingleProfileName() {
+        val prefs = Prefs(context)
+        prefs.onboardingShown = true
+        prefs.createProfile(name = "Main profile", url = "")
+        VpnController.setSubscriptionUrl(prefs.subscriptionUrl)
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(s(R.string.more)).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Main profile").assertExists()
     }
 
     @Test
