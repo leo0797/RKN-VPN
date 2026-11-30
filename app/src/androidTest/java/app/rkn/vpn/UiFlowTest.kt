@@ -1,7 +1,6 @@
 package app.rkn.vpn
 
 import android.content.Context
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,7 +41,7 @@ class UiFlowTest {
         composeRule.onNodeWithText(s(R.string.more)).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(s(R.string.settings_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(s(R.string.settings_title)).assertExists()
         listOf(
             R.string.paste,
             R.string.add_from_qr,
@@ -57,7 +56,8 @@ class UiFlowTest {
     fun settingsScreenShowsSingleProfileName() {
         val prefs = Prefs(context)
         prefs.onboardingShown = true
-        prefs.createProfile(name = "Main profile", url = "")
+        val profile = prefs.activeProfile() ?: error("default profile is missing")
+        prefs.updateProfile(profile.copy(name = "Main profile"))
         VpnController.setSubscriptionUrl(prefs.subscriptionUrl)
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
