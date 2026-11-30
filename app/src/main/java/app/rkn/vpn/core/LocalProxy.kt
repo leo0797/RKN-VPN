@@ -1,10 +1,40 @@
 package app.rkn.vpn.core
 
-import android.util.Base64
+import java.net.Authenticator
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Учётные данные локального mixed-port для java.net.Authenticator.
+ *
+ * Для HTTPS через HTTP-прокси Java отправляет CONNECT без заголовка
+ * Proxy-Authorization, поэтому выставление его через setRequestProperty не
+ * работает и ядро возвращает 407. SOCKS5-авторизацию Java запрашивает через
+ * Authenticator — используем её. Данные отдаём только для петлевого адреса и
+ * порта текущей сессии, чтобы не утечь в другой прокси.
+ */
+internal object LocalProxyAuth : Authenticator() {
+    private data class Credentials(val user: String, val password: String)
+
+    private val sessions = ConcurrentHashMap<Int, Credentials>()
+
+    fun configure(port: Int, user: String, password: String) {
+        sessions[port] = Credentials(user, password)
+    }
+
+    fun clear() = sessions.clear()
+
+    override fun getPasswordAuthentication(): PasswordAuthentication? {
+        if (requestingHost != "127.0.0.1" && requestingHost != "localhost") return null
+        val session = sessions[requestingPort] ?: return null
+        if (session.user.isBlank()) return null
+        return PasswordAuthentication(session.user, session.password.toCharArray())
+    }
+}
 
 /**
  * Локальный mixed-port mihomo с учётными данными текущей сессии.
@@ -20,18 +50,22 @@ data class LocalProxy(
     val password: String
 ) {
     private val javaProxy: Proxy =
-        Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port))
+        Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
 
-    /** Открывает соединение через mixed-port и сразу кладёт учётные данные. */
+    /** Открывает соединение через mixed-port с SOCKS5-авторизацией сессии. */
     fun open(url: URL): HttpURLConnection {
-        val connection = url.openConnection(javaProxy) as HttpURLConnection
-        if (user.isNotBlank()) {
-            val token = Base64.encodeToString(
-                "$user:$password".toByteArray(Charsets.UTF_8),
-                Base64.NO_WRAP
-            )
-            connection.setRequestProperty("Proxy-Authorization", "Basic $token")
+        LocalProxyAuth.configure(port, user, password)
+        configureAuth()
+        return url.openConnection(javaProxy) as HttpURLConnection
+    }
+
+    companion object {
+        /** Ставим authenticator перед каждым запросом: он один на процесс. */
+        fun configureAuth() {
+            Authenticator.setDefault(LocalProxyAuth)
         }
-        return connection
+
+        /** Вызывается при остановке VPN, чтобы не оставлять данные сессии. */
+        fun clearCredentials() = LocalProxyAuth.clear()
     }
 }
