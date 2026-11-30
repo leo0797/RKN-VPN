@@ -155,19 +155,18 @@ fun AppRoot(onRequestConnect: () -> Unit) {
                         },
                         onBest = { VpnController.selectBestNode() },
                         onOpenServers = { tab = TAB_SERVERS },
+                        onSelectNode = { VpnController.selectNode(it) },
                         onAddSubscription = { tab = TAB_SETTINGS },
-                        onSaveSubscription = { url ->
-                            VpnController.setSubscriptionUrl(url)
-                            VpnController.refreshSubscription()
-                        },
                         onDismissKillSwitch = { VpnController.setKillSwitchCardVisible(false) }
                     )
 
                     TAB_SERVERS -> ServersScreen(
                         state = state,
-                        onSelect = { VpnController.selectNode(it) },
+                        onSelect = { profileId, nodeId ->
+                            VpnController.selectProfileNode(profileId, nodeId)
+                        },
                         onRefresh = { VpnController.refreshSubscription() },
-                        onPingAll = { VpnController.toggleLatencyTest() },
+                        onPingAll = { VpnController.pingAllProfiles() },
                         onBest = { VpnController.selectBestNode() },
                         onCheckHealth = { VpnController.checkNodesHealth() }
                     )
@@ -191,11 +190,6 @@ fun AppRoot(onRequestConnect: () -> Unit) {
 
                     TAB_SETTINGS -> SettingsScreen(
                         state = state,
-                        onSaveSubscription = { url ->
-                            VpnController.setSubscriptionUrl(url)
-                            if (url.isNotBlank()) VpnController.refreshSubscription()
-                        },
-                        onRefresh = { VpnController.refreshSubscription() },
                         onThemeChange = { VpnController.setTheme(it) }
                     )
                 }

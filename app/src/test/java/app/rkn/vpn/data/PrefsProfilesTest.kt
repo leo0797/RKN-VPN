@@ -98,6 +98,30 @@ class PrefsProfilesTest {
     }
 
     @Test
+    fun selectProfileNodeSwitchesInactiveProfileAndPersistsChoice() {
+        val prefs = Prefs(context)
+        val first = prefs.activeProfile()!!
+        val second = prefs.createProfile(name = "Second", url = "")
+        val firstNode = ProxyNode("n1", "N1", "vless", "one.example", 443, """{"type":"vless"}""")
+        val secondNode = ProxyNode("n2", "N2", "vmess", "two.example", 443, """{"type":"vmess"}""")
+        prefs.updateProfile(first.copy(nodes = listOf(firstNode), selectedId = "n1"))
+        prefs.updateProfile(second.copy(nodes = listOf(secondNode)))
+
+        assertEquals(ProfileNodeSelection.SAME_PROFILE, prefs.selectProfileNode(first.id, "n1"))
+        assertEquals(first.id, prefs.activeProfileId)
+        assertEquals("n1", prefs.selectedId)
+
+        assertEquals(ProfileNodeSelection.SWITCHED, prefs.selectProfileNode(second.id, "n2"))
+        assertEquals(second.id, prefs.activeProfileId)
+        assertEquals("n2", prefs.selectedId)
+        assertEquals("n2", prefs.profiles.first { it.id == second.id }.selectedId)
+
+        assertEquals(ProfileNodeSelection.NOT_FOUND, prefs.selectProfileNode("missing", "n2"))
+        assertEquals(ProfileNodeSelection.NOT_FOUND, prefs.selectProfileNode(second.id, "missing"))
+        assertEquals(second.id, prefs.activeProfileId)
+    }
+
+    @Test
     fun storesConnectOnLaunchSetting() {
         val prefs = Prefs(context)
         assertEquals(false, prefs.connectOnLaunch)

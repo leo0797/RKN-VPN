@@ -126,7 +126,7 @@
     <string name="settings_subtitle">Подписка, тема и безопасность</string>
     <string name="remnawave_subscription">Подписка</string>
     <string name="help_link_title">Общая ссылка на серверы</string>
-    <string name="help_link_text">Ссылка подписки — общий способ добавить серверы: её выдаёт Remnawave, 3x-ui или другая панель. По ней загружаются узлы, статистика трафика и срок действия. Кнопки «Вставить» и «QR подписки» сохраняют именно эту ссылку.</string>
+    <string name="help_link_text">Ссылка подписки — общий способ добавить серверы: её выдаёт Remnawave, 3x-ui или другая панель. По ней загружаются узлы, статистика трафика и срок действия. Кнопки «Вставить» и «Сканировать QR» создают новый профиль из такой ссылки; выбор профиля и «Удалить» работают только с выбранным профилем.</string>
     <string name="subscription_url_label">Ссылка на подписку</string>
     <string name="save_and_refresh">Сохранить и обновить</string>
     <string name="refresh">Обновить</string>
@@ -140,10 +140,10 @@
     <string name="save_backup">Сохранить копию настроек</string>
     <string name="import_config">Вставить конфиг</string>
     <string name="subscription_paste_title">Добавить подписку</string>
-    <string name="subscription_paste_text">Вставьте ссылку подписки (http:// или https://). По ней приложение загрузит серверы.</string>
+    <string name="subscription_paste_text">Вставьте ссылку подписки (http:// или https://). Приложение создаст новый профиль и загрузит его серверы. Текущий профиль не изменится.</string>
     <string name="subscription_paste_label">Ссылка подписки</string>
     <string name="subscription_paste_action">Сохранить</string>
-    <string name="error_qr_not_subscription">QR-код не содержит ссылки подписки. Для конфига используйте «Вставить конфиг» или «Из файла».</string>
+    <string name="error_qr_not_subscription">QR-код не содержит ссылки подписки. Для конфига используйте «Импорт».</string>
     <string name="error_not_subscription_link">Это не ссылка подписки. Нужна ссылка http:// или https://.</string>
     <string name="appearance">Оформление</string>
     <string name="theme_system">Системная</string>
@@ -338,6 +338,9 @@
     <string name="profile_refresh_all">Обновить все</string>
     <string name="profile_default_name">Профиль %1$d</string>
     <string name="profile_active">Активный</string>
+    <string name="profile_from_link">Профиль из ссылки</string>
+    <string name="delete">Удалить</string>
+    <string name="export">Экспорт</string>
     <string name="profile_added">Профиль добавлен</string>
     <string name="profile_deleted">Профиль удалён</string>
 

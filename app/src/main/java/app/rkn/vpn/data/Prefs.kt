@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import app.rkn.vpn.core.RoutingPresets
 import java.security.SecureRandom
 
+/** Результат выбора узла из произвольного профиля. */
+enum class ProfileNodeSelection { NOT_FOUND, SAME_PROFILE, SWITCHED }
+
 /**
  * Локальное хранилище настроек. Сознательно без DataStore/Room:
  * приложению достаточно SharedPreferences, а зависимостей меньше.
@@ -59,6 +62,19 @@ class Prefs(context: Context) {
         val idx = list.indexOfFirst { it.id == updated.id }
         if (idx >= 0) list[idx] = updated else list.add(updated)
         profiles = list
+    }
+
+    /**
+     * Выбирает узел в нужном профиле. Если профиль был неактивным, он становится
+     * активным — иначе выбранный узел не попадёт в конфиг mihomo.
+     */
+    fun selectProfileNode(profileId: String, nodeId: String): ProfileNodeSelection {
+        val profile = profiles.firstOrNull { it.id == profileId } ?: return ProfileNodeSelection.NOT_FOUND
+        if (profile.nodes.none { it.id == nodeId }) return ProfileNodeSelection.NOT_FOUND
+        val wasActive = activeProfileId == profileId
+        if (!wasActive) activeProfileId = profileId
+        updateProfile(profile.copy(selectedId = nodeId))
+        return if (wasActive) ProfileNodeSelection.SAME_PROFILE else ProfileNodeSelection.SWITCHED
     }
 
     fun removeProfile(id: String) {

@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,7 +15,6 @@ import app.rkn.vpn.data.Prefs
 import app.rkn.vpn.data.ProxyNode
 import app.rkn.vpn.data.SubscriptionInfo
 import app.rkn.vpn.vpn.VpnController
-import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,46 +64,45 @@ class UiFlowTest {
     }
 
     @Test
-    fun firstLaunchOnboardingToHomeAndAddSubscriptionInput_noCrash() {
+    fun subscriptionBlock_showsFourActionsAndValidatesPaste_noCrash() {
         composeRule.waitForIdle()
         completeOnboardingIfShown()
 
-        // Navigate to Settings/More tab.
         composeRule.onNodeWithText(s(R.string.more)).performClick()
         composeRule.waitForIdle()
 
-        // Add subscription from test input and save (refresh may fail in test env, but must not crash).
-        val url = "https://example.invalid/subscription-test"
-        composeRule.onNodeWithText(s(R.string.subscription_url_label)).performScrollTo().performTextClearance()
-        composeRule.onNodeWithText(s(R.string.subscription_url_label)).performTextInput(url)
-        composeRule.onNodeWithText(s(R.string.save_and_refresh)).performScrollTo().assertIsDisplayed().assertHasClickAction().performClick()
-        composeRule.waitForIdle()
+        listOf(
+            R.string.paste,
+            R.string.add_from_qr,
+            R.string.profile_refresh_all,
+            R.string.delete
+        ).forEach { id ->
+            composeRule.onNodeWithText(s(id)).performScrollTo().assertIsDisplayed().assertHasClickAction()
+        }
 
-        // UI remains responsive.
+        // Невалидная ссылка должна показать ошибку, но не создавать профиль.
+        composeRule.onNodeWithText(s(R.string.paste)).performScrollTo().performClick()
+        composeRule.onNodeWithText(s(R.string.subscription_paste_label)).performTextInput("not a link")
+        composeRule.onNodeWithText(s(R.string.subscription_paste_action)).performClick()
+        composeRule.onNodeWithText(s(R.string.error_not_subscription_link)).assertIsDisplayed()
+
         composeRule.onNodeWithText(s(R.string.settings_title)).assertExists()
     }
 
     @Test
-    fun settingsSaveAndRefreshButton_isVisibleClickableAndSavesLink() {
-        // Skip onboarding for this focused test.
-        Prefs(context).onboardingShown = true
+    fun subscriptionBlock_showsSingleProfileName() {
+        val prefs = Prefs(context)
+        prefs.onboardingShown = true
+        prefs.createProfile(name = "Main profile", url = "")
+        prefs.subscriptionUrl = ""
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(s(R.string.more)).performClick()
         composeRule.waitForIdle()
 
-        val save = composeRule.onNodeWithText(s(R.string.save_and_refresh)).performScrollTo()
-        save.assertIsDisplayed()
-        save.assertHasClickAction()
-
-        val url = "https://sub.example.com/test"
-        composeRule.onNodeWithText(s(R.string.subscription_url_label)).performScrollTo().performTextClearance()
-        composeRule.onNodeWithText(s(R.string.subscription_url_label)).performTextInput(url)
-        save.performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(url, Prefs(context).subscriptionUrl)
+        composeRule.onNodeWithText("Main profile").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(s(R.string.paste)).performScrollTo().assertIsDisplayed()
     }
 
     @Test
